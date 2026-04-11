@@ -22,9 +22,10 @@ npm run build
 ### 方式 1: 环境变量配置
 
 ```bash
-export MODEL_BASE_URL="https://api.openai.com/v1"
+export MODEL_URL="https://api.openai.com/v1/chat/completions"
 export MODEL_API_KEY="your-api-key"
 export MODEL_NAME="gpt-4o"
+export MODEL_TYPE="openai"
 npm start
 ```
 
@@ -41,9 +42,10 @@ npm start
       "command": "node",
       "args": ["/Users/liuguanghua/mcp-proxy-server/dist/index.js"],
       "env": {
-        "MODEL_BASE_URL": "https://api.openai.com/v1",
+        "MODEL_URL": "https://api.openai.com/v1/chat/completions",
         "MODEL_API_KEY": "your-api-key",
-        "MODEL_NAME": "gpt-4o"
+        "MODEL_NAME": "gpt-4o",
+        "MODEL_TYPE": "openai"
       }
     }
   }
@@ -59,9 +61,10 @@ npm start
       "command": "node",
       "args": ["/Users/liuguanghua/mcp-proxy-server/dist/index.js"],
       "env": {
-        "MODEL_BASE_URL": "https://api.openai.com/v1",
+        "MODEL_URL": "https://api.openai.com/v1/chat/completions",
         "MODEL_API_KEY": "your-api-key",
-        "MODEL_NAME": "gpt-4o"
+        "MODEL_NAME": "gpt-4o",
+        "MODEL_TYPE": "openai"
       }
     }
   }
@@ -79,9 +82,10 @@ npm start
       "command": "node",
       "args": ["/Users/liuguanghua/mcp-proxy-server/dist/index.js"],
       "env": {
-        "MODEL_BASE_URL": "https://api.openai.com/v1",
+        "MODEL_URL": "https://api.openai.com/v1/chat/completions",
         "MODEL_API_KEY": "your-api-key",
-        "MODEL_NAME": "gpt-4o"
+        "MODEL_NAME": "gpt-4o",
+        "MODEL_TYPE": "openai"
       }
     }
   }
@@ -107,9 +111,10 @@ npm start
 配置模型连接信息。
 
 **参数：**
-- `baseUrl`: API 基础 URL
+- `url`: 完整 API URL（如：https://api.openai.com/v1/chat/completions）
 - `apiKey`: API 密钥
 - `model`: 模型名称
+- `type`: API 类型（openai 或 claude）
 
 ### chat
 
