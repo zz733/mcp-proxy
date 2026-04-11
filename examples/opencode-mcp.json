@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "mcp-proxy": {
+      "command": "node",
+      "args": ["/Users/liuguanghua/mcp-proxy-server/dist/index.js"],
+      "env": {
+        "MODEL_BASE_URL": "https://api.openai.com/v1",
+        "MODEL_API_KEY": "your-api-key-here",
+        "MODEL_NAME": "gpt-4o"
+      }
+    }
+  }
+}
