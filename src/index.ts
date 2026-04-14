@@ -68,7 +68,10 @@ function createServer(config: ModelConfig) {
 
             if (config.type === "claude") {
               if (chunk.type === "content_block_delta") {
-                fullText += chunk.delta?.text || "";
+                const delta = chunk.delta;
+                if (delta?.type === "text_delta") {
+                  fullText += delta?.text || "";
+                }
               } else if (chunk.type === "message_start") {
                 fullText += chunk.message?.content?.[0]?.text || "";
               }
