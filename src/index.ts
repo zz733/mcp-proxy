@@ -28,13 +28,35 @@ function createServer(config: ModelConfig) {
       headers["Authorization"] = `Bearer ${config.apiKey}`;
     }
 
-    const body: any = {
-      model: config.model,
-      messages,
-      temperature,
-      max_tokens: maxTokens,
-      stream: true,
-    };
+    let body: any;
+
+    if (config.type === "claude") {
+      // Claude API requires system messages as a top-level parameter,
+      // not in the messages array
+      const systemMessages = messages.filter((m: any) => m.role === "system");
+      const nonSystemMessages = messages.filter((m: any) => m.role !== "system");
+      const systemText = systemMessages.map((m: any) => m.content).join("\n");
+
+      body = {
+        model: config.model,
+        messages: nonSystemMessages,
+        temperature,
+        max_tokens: maxTokens,
+        stream: true,
+      };
+
+      if (systemText) {
+        body.system = systemText;
+      }
+    } else {
+      body = {
+        model: config.model,
+        messages,
+        temperature,
+        max_tokens: maxTokens,
+        stream: true,
+      };
+    }
 
     const response = await fetch(config.url, {
       method: "POST",
@@ -69,12 +91,18 @@ function createServer(config: ModelConfig) {
             if (config.type === "claude") {
               if (chunk.type === "content_block_delta") {
                 const delta = chunk.delta;
-                if (delta?.type === "text_delta") {
-                  fullText += delta?.text || "";
+                if (delta?.type === "text_delta" && delta.text) {
+                  fullText += delta.text;
                 }
-              } else if (chunk.type === "message_start") {
-                fullText += chunk.message?.content?.[0]?.text || "";
+              } else if (chunk.type === "content_block_start") {
+                // content_block_start may contain initial text in the content_block
+                const block = chunk.content_block;
+                if (block?.type === "text" && block.text) {
+                  fullText += block.text;
+                }
               }
+              // message_start, content_block_stop, message_delta, message_stop,
+              // and ping events are intentionally skipped
             } else {
               const delta = chunk.choices?.[0]?.delta;
               const content = delta?.content || delta?.reasoning_content || "";
