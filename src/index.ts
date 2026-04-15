@@ -2,6 +2,66 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 
+// Maximum allowed length for user-supplied text fields to prevent abuse
+const MAX_CONTENT_LENGTH = 100_000;
+const MAX_PROMPT_LENGTH = 100_000;
+const MAX_ERROR_LENGTH = 500;
+
+/**
+ * Validate that a URL is safe to use as an API endpoint.
+ * Blocks private/internal IPs and non-HTTP(S) schemes to prevent SSRF.
+ */
+function validateUrl(urlString: string): { valid: boolean; reason?: string } {
+  let parsed: URL;
+  try {
+    parsed = new URL(urlString);
+  } catch {
+    return { valid: false, reason: "Invalid URL format" };
+  }
+
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    return { valid: false, reason: "Only http and https protocols are allowed" };
+  }
+
+  const hostname = parsed.hostname.toLowerCase();
+
+  // Block cloud metadata endpoints
+  if (hostname === "169.254.169.254" || hostname === "metadata.google.internal") {
+    return { valid: false, reason: "Cloud metadata endpoints are not allowed" };
+  }
+
+  // Block link-local and loopback ranges (except explicit localhost for dev)
+  const ipv4Match = hostname.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+  if (ipv4Match) {
+    const [, a, b] = ipv4Match.map(Number);
+    if (a === 127) return { valid: false, reason: "Loopback addresses are not allowed" };
+    if (a === 10) return { valid: false, reason: "Private network addresses are not allowed" };
+    if (a === 172 && b >= 16 && b <= 31) return { valid: false, reason: "Private network addresses are not allowed" };
+    if (a === 192 && b === 168) return { valid: false, reason: "Private network addresses are not allowed" };
+    if (a === 169 && b === 254) return { valid: false, reason: "Link-local addresses are not allowed" };
+    if (a === 0) return { valid: false, reason: "Invalid address" };
+  }
+
+  if (hostname === "[::1]") {
+    return { valid: false, reason: "Loopback addresses are not allowed" };
+  }
+
+  return { valid: true };
+}
+
+/** Mask an API key for safe display — only reveals the last 4 characters. */
+function maskApiKey(key: string): string {
+  if (!key) return "not set";
+  if (key.length <= 4) return "****";
+  return "****" + key.substring(key.length - 4);
+}
+
+/** Truncate and sanitize an upstream error message to prevent information leakage. */
+function sanitizeErrorMessage(message: string): string {
+  if (message.length <= MAX_ERROR_LENGTH) return message;
+  return message.substring(0, MAX_ERROR_LENGTH) + "... (truncated)";
+}
+
 interface ModelConfig {
   url: string;
   apiKey: string;
@@ -44,7 +104,7 @@ function createServer(config: ModelConfig) {
 
     if (!response.ok) {
       const errorText = await response.text();
-      throw new Error(`HTTP ${response.status}: ${errorText}`);
+      throw new Error(`HTTP ${response.status}: ${sanitizeErrorMessage(errorText)}`);
     }
 
     const responseText = await response.text();
@@ -103,18 +163,31 @@ function createServer(config: ModelConfig) {
     "configure",
     "Configure the model settings (url, apiKey, model, type)",
     {
-      url: z.string().describe("Full API URL (e.g., https://api.openai.com/v1/chat/completions)"),
+      url: z.string().url().describe("Full API URL (e.g., https://api.openai.com/v1/chat/completions)"),
       apiKey: z.string().describe("API key for authentication"),
       model: z.string().describe("Model name (e.g., gpt-4o, claude-3-5-sonnet)"),
       type: z.enum(["openai", "claude"]).describe("API type: openai or claude"),
     },
     async ({ url, apiKey, model, type }) => {
+      const urlCheck = validateUrl(url);
+      if (!urlCheck.valid) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: `Error: Invalid URL — ${urlCheck.reason}`,
+            },
+          ],
+          isError: true,
+        };
+      }
+
       config = { url, apiKey, model, type };
       return {
         content: [
           {
             type: "text",
-            text: `Configuration updated successfully:\n- URL: ${url}\n- Model: ${model}\n- Type: ${type}\n- API Key: ${apiKey.substring(0, 8)}...`,
+            text: `Configuration updated successfully:\n- URL: ${url}\n- Model: ${model}\n- Type: ${type}\n- API Key: ${maskApiKey(apiKey)}`,
           },
         ],
       };
@@ -128,11 +201,11 @@ function createServer(config: ModelConfig) {
       messages: z.array(
         z.object({
           role: z.enum(["system", "user", "assistant"]).describe("Message role"),
-          content: z.string().describe("Message content"),
+          content: z.string().max(MAX_CONTENT_LENGTH).describe("Message content"),
         })
       ).describe("Array of chat messages"),
-      temperature: z.number().optional().describe("Sampling temperature (0-2, default: 0.7)"),
-      maxTokens: z.number().optional().describe("Maximum tokens in response"),
+      temperature: z.number().min(0).max(2).optional().describe("Sampling temperature (0-2, default: 0.7)"),
+      maxTokens: z.number().int().min(1).max(128000).optional().describe("Maximum tokens in response (1-128000)"),
     },
     async ({ messages, temperature = 0.7, maxTokens = 4096 }) => {
       if (!config.apiKey) {
@@ -175,10 +248,10 @@ function createServer(config: ModelConfig) {
     "complete",
     "Send a single prompt to the configured AI model and get a response",
     {
-      prompt: z.string().describe("The prompt to send"),
-      systemPrompt: z.string().optional().describe("Optional system prompt"),
-      temperature: z.number().optional().describe("Sampling temperature (0-2, default: 0.7)"),
-      maxTokens: z.number().optional().describe("Maximum tokens in response"),
+      prompt: z.string().max(MAX_PROMPT_LENGTH).describe("The prompt to send"),
+      systemPrompt: z.string().max(MAX_PROMPT_LENGTH).optional().describe("Optional system prompt"),
+      temperature: z.number().min(0).max(2).optional().describe("Sampling temperature (0-2, default: 0.7)"),
+      maxTokens: z.number().int().min(1).max(128000).optional().describe("Maximum tokens in response (1-128000)"),
     },
     async ({ prompt, systemPrompt, temperature = 0.7, maxTokens = 4096 }) => {
       if (!config.apiKey) {
@@ -228,9 +301,7 @@ function createServer(config: ModelConfig) {
     "Get current model configuration (API key is masked)",
     {},
     async () => {
-      const maskedKey = config.apiKey
-        ? config.apiKey.substring(0, 8) + "..." + config.apiKey.substring(config.apiKey.length - 4)
-        : "not set";
+      const maskedKey = maskApiKey(config.apiKey);
       return {
         content: [
           {
